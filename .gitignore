@@ -12,6 +12,36 @@
 *.npy
 *.csv
 
+# Local datasets, predictions and serialized model files
+*.hdf5
+*.npz
+*.pkl
+*.pickle
+*.joblib
+*.parquet
+*.torch
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.bin
+/data/
+/datasets/
+/checkpoints/
+/models/
+
+# Run artifacts and local configuration
+/log/
+/logs/
+/outputs/
+/wandb/
+events.out.tfevents.*
+.ruff_cache/
+.env
+.env.*
+!.env.example
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
@@ -40,10 +70,6 @@ share/python-wheels/
 .installed.cfg
 *.egg
 MANIFEST
-log/train_scenario/*
-log/train_agent/*
-log/collect_feasibility_data/*
-log/train_agent/*
 **/train_log/*
 
 
@@ -166,15 +192,8 @@ eval_analysis/train_result/*
 eval_analysis/King_analysis/data/*
 
 
-frea/feasibility/model_ckpt/**
-!frea/feasibility/model_ckpt/.gitkeep
-
-frea/agent/model_ckpt/PlanT_state_encoder
-frea/agent/model_ckpt/ppo
-
-frea/agent/model_ckpt/PlanT_medium/**
-!frea/agent/model_ckpt/PlanT_medium/.gitkeep
-
-frea/scenario/scenario_data/model_ckpt/**
-!frea/scenario/scenario_data/model_ckpt/.gitkeep
+# Preserve the author's directory placeholders only.
+**/model_ckpt/**
+!**/model_ckpt/**/
+!**/model_ckpt/**/.gitkeep
 
