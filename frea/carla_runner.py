@@ -43,6 +43,7 @@ class CarlaRunner:
         self.agent_config = agent_config
         self.feasibility_config = feasibility_config
         self.current_map = None
+        self.completed_episodes = {}
         self.all_map = re.findall(r'Town\d+', scenario_config['scenario_type'])
         self.birdeye_render = None
         self.display = None
@@ -317,6 +318,9 @@ class CarlaRunner:
                 if self.mode == 'train_scenario':
                     self.scenario_policy.save_model(e_i, map_name=self.current_map, buffer=buffer)
 
+            if self.scenario_config.get('hjr_consistency', False):
+                self.completed_episodes[self.current_map] = e_i
+
         # close the tensorboard writer
         writer.close()
 
@@ -486,7 +490,10 @@ class CarlaRunner:
                 self.scenario_policy.set_mode('train')
                 if self.use_feasibility:
                     # loading the feasibility policy model
-                    self.feasibility_policy.load_model(map_name=self.current_map)
+                    if self.scenario_config.get('hjr_consistency', False):
+                        self.feasibility_policy.load_frozen_ensemble(map_name=self.current_map)
+                    else:
+                        self.feasibility_policy.load_model(map_name=self.current_map)
                     self.feasibility_policy.set_mode('eval')
                     # pass the feasibility net to the scenario policy
                     self.scenario_policy.set_feasibility_policy(self.feasibility_policy)

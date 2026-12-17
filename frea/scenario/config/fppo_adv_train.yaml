@@ -4,6 +4,8 @@ policy_type: 'fppo_adv'
 learnable: True
 feasibility: True
 reward_shaping: False
+hjr_consistency: false
+hjr_consistency_lambda: 0.5
 
 route_dir: 'frea/scenario/scenario_data/route'
 scenario_id: 9  # default null -> save and load an "all" model for all scenarios, 9 -> save and load one model for the "9" scenario

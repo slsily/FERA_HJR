@@ -7,7 +7,10 @@
 @Date    ：2023/10/9
 """
 
+import hashlib
 import os
+from copy import deepcopy
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -43,7 +46,9 @@ class HJR:
         self.seed = config['seed']
 
         self.batch_size = config['batch_size']
-        self.model_path = os.path.join(config['ROOT_DIR'], config['model_path'], 'min_dis_threshold_' + str(self.min_dis_threshold) + '_seed' + str(self.seed))
+        self.model_root = os.path.join(config['ROOT_DIR'], config['model_path'])
+        self.model_path = os.path.join(self.model_root, f'min_dis_threshold_{self.min_dis_threshold}_seed{self.seed}')
+        self.ensemble_checkpoints = {}
         self.scenario_id = config['scenario_id']
 
         self.Qh_net = CUDA(CriticTwin(dims=self.dims, state_dim=self.state_dim, action_dim=self.action_dim))  # the Q network of constraint
@@ -170,6 +175,31 @@ class HJR:
         filepath = os.path.join(save_dir, f'model.HJR.{episode:04}.torch')
         with open(filepath, 'wb+') as f:
             torch.save(states, f)
+
+    def load_frozen_ensemble(self, map_name):
+        """Load only the three value networks used for CBV advantage selection."""
+        if self.seed != 0 or self.min_dis_threshold != 0.1:
+            raise ValueError('HJR consistency requires primary seed 0 and min_dis_threshold=0.1')
+        scenario = 'all' if self.scenario_id is None else f'Scenario{self.scenario_id}'
+        episode = self.max_train_episode
+        self.Qh_net.eval().requires_grad_(False)
+        self.Qh_target_net.eval().requires_grad_(False)
+        # Copying the critic avoids consuming the CBV training RNG on auxiliary initialization.
+        critics = (self.Vh_net, deepcopy(self.Vh_net), deepcopy(self.Vh_net))
+        self.ensemble_checkpoints[map_name] = []
+        for seed, critic in enumerate(critics):
+            path = (Path(self.model_root) / f'min_dis_threshold_0.1_seed{seed}'
+                    / f'{scenario}_{map_name}' / f'model.HJR.{episode:04d}.torch')
+            checkpoint = load_trusted_checkpoint(path, map_location='cpu')
+            critic.load_state_dict(checkpoint['Vh_net'])
+            critic.eval().requires_grad_(False)
+            self.ensemble_checkpoints[map_name].append({
+                'seed': seed, 'episode': episode, 'path': str(path.resolve()),
+                'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            })
+            self.logger.log(f'>> Frozen HJR seed {seed}: {path}')
+        self.auxiliary_vh = critics[1:]
+        self.continue_episode = episode
 
     def load_model(self, map_name, episode=None):
         scenario_name = "all" if self.scenario_id is None else 'Scenario' + str(self.scenario_id)

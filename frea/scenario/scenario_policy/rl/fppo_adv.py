@@ -23,6 +23,10 @@ class FPPOAdv(PPO):
 
     def __init__(self, config, logger):
         super(FPPOAdv, self).__init__(config, logger)
+        self.hjr_consistency = config.get('hjr_consistency', False)
+        self.hjr_consistency_lambda = config.get('hjr_consistency_lambda', 0.5)
+        if self.hjr_consistency and not 0.0 <= self.hjr_consistency_lambda <= 1.0:
+            raise ValueError('hjr_consistency_lambda must be in [0, 1]')
 
     def set_feasibility_policy(self, feasibility_policy):
         self.feability_policy = feasibility_policy
@@ -64,7 +68,16 @@ class FPPOAdv(PPO):
 
         return [feasibility_V, feasibility_next_V]
 
-    def get_surrogate_advantages(self, feasibility_advantages, reward_advantages, feasibility_V, feasibility_next_V):
+    def get_auxiliary_support(self, ego_CBV_obs, ego_CBV_next_obs):
+        # Seed1 and Seed2 must both accept both endpoints of the same transition.
+        inputs = torch.cat((ego_CBV_obs, ego_CBV_next_obs), dim=0).flatten(1)
+        seed1, seed2 = self.feability_policy.auxiliary_vh
+        both_feasible = (seed1(inputs) <= 0.0) & (seed2(inputs) <= 0.0)
+        current, following = both_feasible.chunk(2)
+        return current & following
+
+    def get_surrogate_advantages(self, feasibility_advantages, reward_advantages, feasibility_V,
+                                 feasibility_next_V, auxiliary_support=None):
         # current safe condition
         safe_condition = torch.where(feasibility_V <= 0.0, 1.0, 0.0)
         unsafe_condition = torch.where(feasibility_V > 0.0, 1.0, 0.0)
@@ -75,6 +88,11 @@ class FPPOAdv(PPO):
         # final advantage
         advantages = unsafe_condition * feasibility_advantages + \
                     safe_condition * (next_safe_condition * reward_advantages + next_unsafe_condition * feasibility_advantages)
+
+        if self.hjr_consistency:
+            primary_support = (feasibility_V <= 0.0) & (feasibility_next_V <= 0.0)
+            disagreement = primary_support & ~auxiliary_support
+            advantages = torch.where(disagreement, self.hjr_consistency_lambda * reward_advantages, advantages)
 
         del safe_condition, unsafe_condition, next_safe_condition, next_unsafe_condition
 
@@ -101,6 +119,9 @@ class FPPOAdv(PPO):
             ego_CBV_dis = CUDA(torch.FloatTensor(batch['ego_CBV_dis']))
             ego_CBV_next_dis = CUDA(torch.FloatTensor(batch['ego_CBV_next_dis']))
             feasibility_V, feasibility_next_V = self.get_feasibility_Vs(ego_CBV_obs, ego_CBV_next_obs)
+            auxiliary_support = None
+            if self.hjr_consistency:
+                auxiliary_support = self.get_auxiliary_support(ego_CBV_obs, ego_CBV_next_obs)
             writer.add_scalar("unsafe ratio", (feasibility_next_V > 0).float().mean().item(), e_i)
 
             # the values of the reward
@@ -120,7 +141,8 @@ class FPPOAdv(PPO):
             feasibility_advantages = (feasibility_advantages - feasibility_advantages.mean()) / (feasibility_advantages.std(dim=0) + 1e-5)
 
             # the surrogate_advantages combining safe and unsafe conditions
-            advantages = self.get_surrogate_advantages(feasibility_advantages, reward_advantages, feasibility_V, feasibility_next_V)
+            advantages = self.get_surrogate_advantages(feasibility_advantages, reward_advantages, feasibility_V,
+                                                       feasibility_next_V, auxiliary_support)
 
             del feasibility_V, feasibility_next_V, feasibility_advantages, reward_advantages, undones, ego_CBV_dis, ego_CBV_next_dis
 
